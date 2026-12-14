@@ -1,0 +1,219 @@
+openapi: 3.1.0
+info:
+    title: TradeForge Authentication API
+    version: 1.0.0
+servers:
+    - url: http://127.0.0.1:3000/api/v1
+      description: Direct loopback development only
+paths:
+    /auth/register:
+        post:
+            operationId: registerUser
+            summary: Register a user and atomically provision the initial wallet
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            allOf:
+                                - $ref: "#/components/schemas/Credentials"
+                                - properties:
+                                      password:
+                                          minLength: 15
+                                          maxLength: 128
+                        example:
+                            email: trader@example.test
+                            password: example local password only
+            responses:
+                "201":
+                    $ref: "#/components/responses/Profile"
+                "400":
+                    $ref: "#/components/responses/Error"
+                "403":
+                    $ref: "#/components/responses/Error"
+                "409":
+                    $ref: "#/components/responses/Error"
+                "413":
+                    $ref: "#/components/responses/Error"
+                "415":
+                    $ref: "#/components/responses/Error"
+                "429":
+                    $ref: "#/components/responses/RateLimited"
+                "503":
+                    $ref: "#/components/responses/Error"
+    /auth/login:
+        post:
+            operationId: loginUser
+            summary: Create an authenticated session
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/Credentials"
+            responses:
+                "200":
+                    $ref: "#/components/responses/TokenPair"
+                "400":
+                    $ref: "#/components/responses/Error"
+                "401":
+                    $ref: "#/components/responses/Error"
+                "403":
+                    $ref: "#/components/responses/Error"
+                "413":
+                    $ref: "#/components/responses/Error"
+                "415":
+                    $ref: "#/components/responses/Error"
+                "429":
+                    $ref: "#/components/responses/RateLimited"
+                "503":
+                    $ref: "#/components/responses/Error"
+    /auth/refresh:
+        post:
+            operationId: refreshSession
+            summary: Rotate the refresh token and issue a new access JWT
+            security:
+                - refreshBearer: []
+            responses:
+                "200":
+                    $ref: "#/components/responses/TokenPair"
+                "401":
+                    $ref: "#/components/responses/Error"
+                "403":
+                    $ref: "#/components/responses/Error"
+                "429":
+                    $ref: "#/components/responses/RateLimited"
+                "503":
+                    $ref: "#/components/responses/Error"
+    /auth/logout:
+        post:
+            operationId: logoutUser
+            summary: Revoke the refresh token family
+            security:
+                - refreshBearer: []
+            responses:
+                "204":
+                    description: Logout accepted
+                "401":
+                    $ref: "#/components/responses/Error"
+                "403":
+                    $ref: "#/components/responses/Error"
+                "429":
+                    $ref: "#/components/responses/RateLimited"
+                "503":
+                    $ref: "#/components/responses/Error"
+    /auth/me:
+        get:
+            operationId: getOwnProfile
+            summary: Get the authenticated user's profile
+            security:
+                - accessBearer: []
+            responses:
+                "200":
+                    $ref: "#/components/responses/Profile"
+                "401":
+                    $ref: "#/components/responses/Error"
+                "403":
+                    $ref: "#/components/responses/Error"
+components:
+    securitySchemes:
+        accessBearer:
+            type: http
+            scheme: bearer
+            bearerFormat: JWT
+        refreshBearer:
+            type: http
+            scheme: bearer
+            bearerFormat: opaque
+    responses:
+        Profile:
+            description: Profile fields visible to the account owner
+            content:
+                application/json:
+                    schema:
+                        type: object
+                        required: [user]
+                        properties:
+                            user:
+                                $ref: "#/components/schemas/User"
+        TokenPair:
+            description: Access and refresh credentials
+            headers:
+                Cache-Control:
+                    schema:
+                        const: no-store
+            content:
+                application/json:
+                    schema:
+                        type: object
+                        required:
+                            [accessToken, refreshToken, tokenType, expiresIn]
+                        properties:
+                            accessToken:
+                                type: string
+                            refreshToken:
+                                type: string
+                            tokenType:
+                                const: Bearer
+                            expiresIn:
+                                type: integer
+                                const: 900
+        Error:
+            description: Request failed
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/Error"
+        RateLimited:
+            description: Authentication request limit exceeded
+            headers:
+                Retry-After:
+                    schema:
+                        type: integer
+                        minimum: 1
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/Error"
+    schemas:
+        Credentials:
+            type: object
+            required: [email, password]
+            additionalProperties: false
+            properties:
+                email:
+                    type: string
+                    format: email
+                    maxLength: 254
+                password:
+                    type: string
+                    format: password
+                    minLength: 1
+                    description: Password input is limited to 512 UTF-8 bytes.
+        User:
+            type: object
+            required: [id, email, role]
+            additionalProperties: false
+            properties:
+                id:
+                    type: string
+                    pattern: "^[a-f0-9]{24}$"
+                email:
+                    type: string
+                    format: email
+                role:
+                    enum: [USER, ADMIN]
+        Error:
+            type: object
+            required: [error]
+            properties:
+                error:
+                    type: object
+                    required: [code, message, requestId]
+                    properties:
+                        code:
+                            type: string
+                        message:
+                            type: string
+                        requestId:
+                            type: string
